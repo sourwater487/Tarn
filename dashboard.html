@@ -6537,7 +6537,6 @@ async function showDetail(id) {
         '<div class="field"><label>创建</label>' + esc(meta.created || '—') + '</div>' +
         '<div class="field"><label>最后活跃</label>' + esc(meta.last_active || '—') + '</div>' +
       '</div>' +
-      (b.current_text ? '<div class="bucket-content-block"><h3>当前情况</h3><div class="detail-content">' + esc(b.current_text) + '</div></div>' : '') +
       '<div class="bucket-content-block">' +
         '<h3>原记录</h3>' +
         '<button id="bucket-content-edit-button" type="button" class="detail-edit-button" onclick="startBucketContentEdit(\'' + jsString(id) + '\')" aria-label="编辑正文" title="编辑正文">✎</button>' +

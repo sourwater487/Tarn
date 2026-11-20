@@ -1,6 +1,6 @@
 """Source-grounded reconciliation using the configured secondary model.
 
-Only new writes / ring updates invoke this module. No startup backfill.
+Used only to prepare reviewable merge drafts. Writes never invoke the model.
 """
 
 import asyncio
@@ -117,7 +117,12 @@ def validate_proposal(value, sources, target_ids, incoming_id, fixed_target=""):
     for fact in facts:
         if not isinstance(fact.get("text"), str) or not fact["text"].strip() or len(fact["text"]) > 600:
             raise ValueError("invalid fact text")
-        evidence(fact.get("evidence"))
+        refs = evidence(fact.get("evidence"))
+        # First-person source material is extractive: a fluent paraphrase is
+        # not proof that the narrator and every other participant stayed intact.
+        if any("我" in source_map[ref["source_id"]]["text"] for ref in refs):
+            if not any(fact["text"] in ref["quote"] for ref in refs):
+                raise ValueError("first-person facts must preserve source wording")
     value["facts"] = [fact for fact in facts if any(is_event_ref(ref) for ref in fact["evidence"])]
     if not value["facts"]:
         raise ValueError("no event-grounded facts")
@@ -222,64 +227,11 @@ class MemoryReconciler:
         return {"tarn_view": view, "tarn_view_history": history}
 
     async def refresh(self, bucket_id):
-        async with self.lock:
-            for _ in range(2):
-                bucket = await self.manager.get(bucket_id)
-                if not bucket or not eligible(bucket):
-                    return False
-                if current_view(bucket):
-                    return False
-                revision = memory_revision(bucket)
-                proposal = await self.propose(bucket, [], fixed_target=bucket_id)
-                if not proposal:
-                    return False
-                if await self.manager.update(bucket_id, expected_revision=revision, extra_metadata=self.view_metadata(bucket, proposal), last_active=bucket["metadata"].get("last_active")):
-                    return True
-            return False
+        # Retired: editing an original/ring must not trigger a second author.
+        return False
 
     async def write(self, content, **create_args):
-        async with self.lock:
-            incoming_id = uuid.uuid4().hex[:12]
-            incoming = {"id": incoming_id, "content": content, "metadata": {"name": create_args.get("name"), "date": create_args.get("date"), "created": datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(), "type": "dynamic"}}
-            if is_self_anchor_metadata(create_args):
-                bid = await self.manager.create(content=content, bucket_id=incoming_id, **create_args)
-                return bid, create_args.get("name") or bid, False
-            try:
-                hits = await self.manager.search(content, limit=5, include_archive=False)
-                candidates = []
-                for hit in hits:
-                    bucket = await self.manager.get(hit["id"])
-                    if bucket and eligible(bucket):
-                        candidates.append(bucket)
-            except Exception:
-                candidates = []
-            proposal = await self.propose(incoming, candidates)
-            target = next((b for b in candidates if proposal and b["id"] == proposal.get("target_id")), None)
-            if target and proposal["relation"] in {"duplicate", "progress", "supersedes"}:
-                revision = memory_revision(target)
-                fresh = await self.manager.get(target["id"])
-                if fresh and memory_revision(fresh) == revision:
-                    if proposal["relation"] == "duplicate":
-                        return target["id"], target["metadata"].get("name", ""), True
-                    ring = {"id": incoming_id, "content": content, "kind": "update", "source": "tarn_reconciliation",
-                            "created": datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(), "source_id": incoming_id + ":body",
-                            **{key: create_args[key] for key in ("date", "name", "tags", "valence", "arousal", "importance") if key in create_args}}
-                    updated = copy.deepcopy(fresh)
-                    comments = [*(updated["metadata"].get("comments") or []), ring]
-                    updated["metadata"]["comments"] = comments
-                    metadata = self.view_metadata(updated, proposal)
-                    if await self.manager.update(target["id"], expected_revision=revision, comments=comments, comment_count=len(comments), extra_metadata=metadata):
-                        return target["id"], target["metadata"].get("name", ""), True
-                # Concurrent edits invalidate the decision. Preserve the incoming write.
-                proposal = None
-            bucket_id = await self.manager.create(content=content, bucket_id=incoming_id, **create_args)
-            bucket = await self.manager.get(bucket_id)
-            if bucket and proposal and proposal["relation"] not in {"duplicate", "progress", "supersedes"}:
-                metadata = self.view_metadata(bucket, proposal)
-                if target:
-                    metadata["tarn_related"] = {"bucket_id": target["id"], "relation": proposal["relation"]}
-                await self.manager.update(bucket_id, expected_revision=memory_revision(bucket), extra_metadata=metadata)
-                if target and proposal["relation"] == "conflict":
-                    conflicts = [*(target["metadata"].get("tarn_conflicts") or []), {"bucket_id": bucket_id, "evidence": proposal["relation_evidence"]}]
-                    await self.manager.update(target["id"], expected_revision=memory_revision(target), extra_metadata={"tarn_conflicts": conflicts})
-            return bucket_id, create_args.get("name") or bucket_id, False
+        # Every incoming memory survives intact. Merging is exclusively applied
+        # by MemoryReview after explicit approval of the draft text.
+        bid = await self.manager.create(content=content, **create_args)
+        return bid, create_args.get("name") or bid, False

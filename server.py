@@ -3207,27 +3207,8 @@ def _queue_memory_enrichment(bucket_id: str, *, force: bool = False) -> None:
 
 
 def _queue_memory_reconciliation(bucket_id: str) -> None:
-    previous = _reconciliation_tasks.get(bucket_id)
-    if previous and not previous.done():
-        _reconciliation_dirty.add(bucket_id)
-        return
-
-    async def refresh():
-        try:
-            if await memory_reconciler.refresh(bucket_id):
-                bucket = await bucket_mgr.get(bucket_id)
-                if bucket:
-                    memory_moment_store.upsert_bucket(bucket)
-                    _queue_embedding_refresh(bucket_id)
-        except Exception as exc:
-            logger.warning("Memory reconciliation failed: %s: %s", bucket_id, type(exc).__name__)
-        finally:
-            _reconciliation_tasks.pop(bucket_id, None)
-            if bucket_id in _reconciliation_dirty:
-                _reconciliation_dirty.discard(bucket_id)
-                _queue_memory_reconciliation(bucket_id)
-
-    _reconciliation_tasks[bucket_id] = asyncio.get_running_loop().create_task(refresh())
+    # Compatibility for callers: automatic current-view generation is retired.
+    return
 
 
 async def _enrich_memory_async(bucket_id: str, *, force: bool = False) -> None:
@@ -4245,10 +4226,8 @@ async def _merge_or_create(
     date: str = "",
 ) -> tuple[str, str, bool, dict | None]:
     """
-    Check if a similar bucket exists for merging; merge if so, create if not.
-    Returns (bucket_id, display_name, is_merged).
-    检查是否有相似桶可合并，有则合并，无则新建。
-    返回 (桶ID, 显示名称, 是否合并)。
+    Preserve the authored memory. Similarity only provides a related link;
+    applying a merge requires approval in MemoryReview.
     """
     content = _normalize_memory_sections_for_write(content)
     related_bucket = await _find_readonly_related_bucket(content)
@@ -11231,43 +11210,11 @@ async def api_memory_review_detail(request):
 
 @mcp.custom_route("/api/bucket/{bucket_id}/reconciliation", methods=["POST"])
 async def api_bucket_reconciliation(request):
-    """Read-only model preview, or restore a previous view of unchanged sources."""
     from starlette.responses import JSONResponse
     err = _require_dashboard_auth(request)
     if err:
         return err
-    bucket_id = request.path_params["bucket_id"]
-    if not MEMORY_ID_RE.fullmatch(bucket_id):
-        return JSONResponse({"error": "invalid bucket_id"}, status_code=400)
-    bucket = await bucket_mgr.get(bucket_id)
-    if not bucket:
-        return JSONResponse({"error": "not found"}, status_code=404)
-    try:
-        body = await request.json()
-    except Exception:
-        return JSONResponse({"error": "invalid json"}, status_code=400)
-    if not isinstance(body, dict):
-        return JSONResponse({"error": "invalid body"}, status_code=400)
-    if body.get("restore_view_id"):
-        previous = next((view for view in bucket["metadata"].get("tarn_view_history", []) if view.get("id") == body["restore_view_id"]), None)
-        if not previous:
-            return JSONResponse({"error": "revision not found"}, status_code=404)
-        if previous.get("source_revision") != memory_revision(bucket, include_state=False):
-            return JSONResponse({"error": "sources changed; previous view is stale"}, status_code=409)
-        history = [*bucket["metadata"].get("tarn_view_history", [])]
-        if bucket["metadata"].get("tarn_view"):
-            history.append(bucket["metadata"]["tarn_view"])
-        ok = await bucket_mgr.update(bucket_id, expected_revision=memory_revision(bucket), extra_metadata={"tarn_view": previous, "tarn_view_history": history})
-        if not ok:
-            return JSONResponse({"error": "concurrent update"}, status_code=409)
-        refreshed = await bucket_mgr.get(bucket_id)
-        memory_moment_store.upsert_bucket(refreshed)
-        _queue_embedding_refresh(bucket_id)
-        return JSONResponse({"status": "restored", **_bucket_read_payload(refreshed)})
-    if not reconciliation_eligible(bucket):
-        return JSONResponse({"status": "skipped", "reason": "bucket excluded from automatic reconciliation"})
-    proposal = await memory_reconciler.propose(bucket, [], fixed_target=bucket_id)
-    return JSONResponse({"status": "preview" if proposal else "skipped", "source_revision": memory_revision(bucket), "proposal": proposal})
+    return JSONResponse({"error": "自动当前情况已停用；合并请使用记忆审批"}, status_code=410)
 
 
 @mcp.custom_route("/api/bucket/{bucket_id}", methods=["PATCH"])

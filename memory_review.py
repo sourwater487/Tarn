@@ -235,12 +235,8 @@ class MemoryReview:
                     merge_originals=originals, merge_content_version=1,
                     merge_sources=list(dict.fromkeys([*(meta.get('merge_sources') or []), source['id']])))
         meta['tarn_view_history'] = [*(meta.get('tarn_view_history') or []), *([meta['tarn_view']] if meta.get('tarn_view') else [])]
-        # Approved body is canonical, with evidence pointing at that exact body, not old drafts.
-        meta['tarn_view'] = {'id': proposal['id'], 'created': now(),
-                            'facts': [{'text': merged['content'], 'evidence': [{'source_id': target['id'] + ':body', 'quote': merged['content']}]}],
-                            'reflections': [], 'state': memory_lifecycle(target), 'relation': 'human_merge',
-                            'reason': proposal['reason'], 'source_revision': memory_revision(merged, include_state=False)}
-        merged['current_view_valid'] = True
+        # Approval replaces the canonical body directly; no secondary view.
+        merged["current_view_valid"] = False
         return merged
 
     async def detail(self, proposal_id):

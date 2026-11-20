@@ -4,7 +4,7 @@ Tarn 是 Lin 的个人记忆与连续性系统，以 Markdown 记忆桶和年轮
 
 项目从 Lin 使用的 Ombre-Brain 分支独立发展，仓库公开，保留完整 Git 历史。原项目来源及许可见 [NOTICE.md](NOTICE.md) 和 [LICENSE](LICENSE)。现有 `ombre-*` 服务名、环境变量和数据路径暂作为兼容接口保留；更名不迁移或重写记忆数据。
 
-主聊天模型的提示词由 Lin 在客户端上传的 file 管理，仓库不再维护过时的 `CLAUDE_PROMPT.md`。后台记忆整理使用独立的 [Tarn 整理规则](resources/tarn-write-policy.txt)。
+主聊天模型的提示词由 Lin 在客户端上传的 file 管理，仓库不再维护过时的 `CLAUDE_PROMPT.md`。待审批的合并草稿使用独立的 [Tarn 整理规则](resources/tarn-write-policy.txt)。
 
 当前改进计划和验收标准见 [Tarn 记忆改进](docs/tarn-memory-evolution.md)。
 
@@ -83,13 +83,15 @@ Word Map 是从记忆派生的词与共现关系，适合诊断和提供弱提�
 
 ### 5. 年轮、whisper 与关系天气
 
-- **年轮 comment**：挂在源 bucket 上的后续进展、补充或感受；事实更新参与当前情况整理，感受与具体事件对应。
+- **年轮 comment**：挂在源 bucket 上的后续进展、补充或感受；事实更新保留在年轮中，感受与具体事件对应。
 - **whisper**：没有源 bucket 的碎碎念或感受，保存为 `type=feel`；可单独读取，也可作为自我画像的候选证据。
 - **日印象 / 关系天气**：描述某天的关系温度，不等同于当天事实清单，默认不作为直接 seed。
 
 ## 写入与维护
 
 ### 手动写入
+
+写入保留原正文，不自动生成或应用“当前情况”，也不自动合并或丢弃重复写入。读取与召回使用正文和年轮；合并草稿必须由 Lin 审批后才应用。历史自动摘要仅留存于元数据，不再展示或参与读取、召回与状态判断。
 
 `grow` 用于保存值得长期保留的记忆。`hold` 适合短暂抓住当前片段，`comment_bucket` 用于给已有记忆增加年轮。
 

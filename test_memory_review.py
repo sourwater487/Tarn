@@ -174,7 +174,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(a['content'], '最终确定黑龙。')
         self.assertEqual(b['content'], '后来确定黑龙')
         self.assertEqual(a['metadata']['comments'], expected['metadata']['comments'])
-        self.assertTrue(current_view(a))
+        self.assertFalse(current_view(a))
         self.assertFalse(any(r.get('kind') == 'merge_source' for r in a['metadata']['comments']))
         self.assertEqual([r['content'] for r in a['metadata']['merge_originals']], ['旧决定：黑猫', b['content']])
         from memory_reconciliation import sources_for

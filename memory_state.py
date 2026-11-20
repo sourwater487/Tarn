@@ -23,19 +23,14 @@ def memory_revision(bucket, *, include_state=True):
 
 
 def current_view(bucket):
-    view = bucket.get("metadata", {}).get("tarn_view", {})
-    if isinstance(view, dict) and view.get("source_revision") == memory_revision(bucket, include_state=False):
-        return view
+    """Legacy automatic views are retained on disk but never applied."""
     return {}
 
 
 def memory_lifecycle(bucket):
     meta = bucket.get("metadata", {})
-    view = current_view(bucket)
-    state = {**view.get("state", {}), **(meta.get("memory_lifecycle") or {})}
+    state = dict(meta.get("memory_lifecycle") or {})
     validity = state.get("validity", "current")
-    if meta.get("tarn_conflicts") and not (meta.get("memory_lifecycle") or {}).get("validity"):
-        validity = "uncertain"
     progress = state.get("progress", "ended" if meta.get("resolved") else "not_applicable")
     default_retention = "favorite" if has_favorite_memory_tag(meta.get("tags") or []) else "kept"
     retention = state.get("retention", "archived" if meta.get("type") == "archived" or meta.get("resolved") or meta.get("digested") else default_retention)
@@ -64,29 +59,5 @@ def lifecycle_label(bucket):
 
 
 def current_view_text(bucket):
-    view = current_view(bucket)
-    if not view:
-        if bucket.get("metadata", {}).get("tarn_view"):
-            rings = [ring for ring in bucket.get("metadata", {}).get("comments", []) if isinstance(ring, dict)]
-            updates = "\n".join(str(ring.get("content") or "") for ring in reversed(rings[-3:]))
-            return "当前情况待重新整理\n最近年轮：\n" + updates + "\n原记录：\n" + str(bucket.get("content") or "")
-        if bucket.get("metadata", {}).get("tarn_conflicts"):
-            links = ", ".join(item["bucket_id"] for item in bucket["metadata"]["tarn_conflicts"] if item.get("bucket_id"))
-            return "待确认；冲突记录: " + links + "\n" + str(bucket.get("content") or "")
-        return ""
-    facts = view.get("facts", [])
-    if not facts:
-        return ""
-    parts = [f"当前情况（{lifecycle_label(bucket)}）"]
-    seen = set()
-    for fact in facts:
-        text = str(fact.get("text") or "").strip()
-        if text and text not in seen:
-            parts.append(text)
-            seen.add(text)
-    for reflection in view.get("reflections", []):
-        text = str(reflection.get("text") or "").strip()
-        if text and text not in seen:
-            parts.append("### reflection\n" + text)
-            seen.add(text)
-    return "\n".join(parts)
+    """Read and recall use the authored body and rings, never auto rewrites."""
+    return ""
