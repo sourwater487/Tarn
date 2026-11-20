@@ -372,6 +372,7 @@ reflection:
   timezone: "Asia/Shanghai"
   daily_hour: 4                   # generate daily impression after this local hour
   daily_chat_memory_mode: off
+  daily_activity_summary_enabled: false
   weekly_day: 0                   # 0=Monday, 6=Sunday; auto run writes the previous week
   weekly_hour: 4
   check_interval_minutes: 60

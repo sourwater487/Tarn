@@ -10,6 +10,7 @@
 | 轮转旧桶 | `introspection()`，默认最多 3 条，自动记录展示时间 |
 | 浏览近期普通记忆 | `introspection(order="recent", limit=10, offset=0)`，按需翻页 |
 | 按 ID 读完整记忆 | `read_bucket(bucket_id="…")` |
+| 诊断元数据 | `read_bucket(bucket_id="…", verbose=true)` |
 | 查看系统摘要 | `pulse()`；包含归档可用 `include_archive=True` |
 | 获取轻量索引 | `list_buckets_light`，不含正文，可分页 |
 
@@ -107,3 +108,5 @@ comment_bucket(
 操作台与 `trace` 修改的是同一份状态。读到 Lin 调整后的记录时，以最新读取结果为基础，不凭旧上下文把状态改回去。
 
 后台整理规则见 [tarn-write-policy.txt](../resources/tarn-write-policy.txt)；给 Lin 的界面说明见 [用户操作指南](tarn-user-guide.md)。
+
+`read_bucket` 默认返回 id、name、date、完整 content、comments 和 lifecycle；年轮只保留 comment_id、kind、date、content。`verbose=true` 返回完整诊断元数据；`include_history=true` 另外读取合并前原文。已停用的当前情况字段不再返回。

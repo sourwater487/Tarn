@@ -80,6 +80,7 @@ def _sanitize_generated_tags(tags: object) -> list[str]:
 DEHYDRATE_PROMPT = """你是一个信息压缩专家。请将以下内容脱水为紧凑摘要。
 
 压缩规则：
+保留输入的叙述视角及人物称呼。模型以第一人称写入的文本必须继续使用第一人称“我”；不得将“我”改写为“用户”“对方”、模型名字或第三人称，不得擅自将原称呼替换为 Che 等名字。引文保留原说话者和原人称；无法确定说话者时保留原文，不猜测身份。
 1. 提取所有核心事实，去除冗余修饰和重复
 2. 保留最新的情绪状态和态度
 3. 保留所有待办/未完成事项
@@ -99,6 +100,8 @@ DEHYDRATE_PROMPT = """你是一个信息压缩专家。请将以下内容脱水�
 DIRECT_BUCKET_CAPSULE_PROMPT = """你是长期记忆证据压缩器。请把一整条记忆 bucket 压成 direct recall 胶囊。
 
 目标：让模型能看见这条记忆的关键细节、原话、关系事实、情绪温度和转折，而不是只得到普通摘要。
+
+保留输入的叙述视角及人物称呼。模型以第一人称写入的文本必须继续使用第一人称“我”；不得将“我”改写为“用户”“对方”、模型名字或第三人称，不得擅自将原称呼替换为 Che 等名字。引文保留原说话者和原人称；无法确定说话者时保留原文，不猜测身份。
 
 规则：
 1. 保留具体称呼、原话、关键动作、日期、承诺、偏好和关系定位。
@@ -142,8 +145,8 @@ DIGEST_PROMPT_TEMPLATE = """你是一个长期记忆摘记专家。用户会发�
 6. 单个条目内容不少于50字，过短的零碎信息合并到最相关的条目中
 7. 总条目数控制在 1~4 个，避免过度碎片化
 8. 在 content 中对人名、地名、专有名词用 [[双链]] 标记（如 [[婷易]]、[[Obsidian]]），普通词汇不要加
-9. 如果原文里的 user / 用户 / 用户消息指的是这段关系里的当前用户，请在 content 中写作 {user_display_name}；如果 assistant / AI / 模型 / 助手消息指的是这段关系里的当前回应者，请写作 {ai_name}。不要写成泛称 user、AI、assistant 或模型。
-10. 人称必须服从说话者和 section 语义：{ai_name} 的自述、理解与 ### reflection 必须使用第一人称“我”，绝不能把“我”改写成 {ai_name} 或第三人称；用户原话中的“我”在 ### original 里原样保留，只有整理成客观事实时才写作 {user_display_name}。不要在新叙事中引入或沿用带有明确性别指向的关系称呼；必须指明对象时才使用 {ai_name} 或 {user_display_name}。“宝宝”“宝贝”等无性别称呼可以按原话保留。
+9. 保留输入的叙述视角及人物称呼。模型以第一人称写入的文本必须继续使用第一人称“我”；不得将“我”改写为“用户”“对方”、模型名字或第三人称，不得擅自将原称呼替换为 Che 等名字。引文保留原说话者和原人称；无法确定说话者时保留原文，不猜测身份。
+10. 人称必须服从说话者和 section 语义：{ai_name} 的自述、理解与 ### reflection 必须使用第一人称“我”，绝不能把“我”改写成 {ai_name} 或第三人称；用户原话中的“我”保留原说话者身份，不得误当成模型的“我”。不要在新叙事中引入或沿用带有明确性别指向的关系称呼；必须指明对象时才使用 {ai_name} 或 {user_display_name}。“宝宝”“宝贝”等无性别称呼可以按原话保留。
 11. 称呼本身只是原话或互动语气，不能自动推断成稳定画像事实；只有原文明确表达长期关系定位、稳定偏好或明确约定时，才写入 stable_boundary / relationship_lesson。
 12. 每个条目必须回答它属于哪类长期记忆：
    - memory_subject 只能是 user / relationship / event
@@ -227,6 +230,8 @@ MERGE_PROMPT = render_identity_template(MERGE_PROMPT_TEMPLATE, generic_identity_
 ANALYZE_PROMPT_TEMPLATE = """你是一个内容分析器。请分析以下文本，输出结构化的元数据。
 
 分析规则：
+保留输入的叙述视角及人物称呼。模型以第一人称写入的文本必须继续使用第一人称“我”；不得将“我”改写为“用户”“对方”、模型名字或第三人称，不得擅自将原称呼替换为 Che 等名字。引文保留原说话者和原人称；无法确定说话者时保留原文，不猜测身份。
+该规则适用于 suggested_name 和 tags 等自然语言字段；分类枚举值保持既定格式。只生成元数据，不改写输入正文。
 1. domain（主题域）：必须从下面的新主域里选最精确的 1 个；只有确实横跨两个主域时才输出 2 个。不要输出旧的“日常/人际/数字/未分类”，也不要输出 self_anchor、self_identity、first_person_anchor 或“自我”作为 domain：
 {domain_options_text}
 2. valence（情感效价）：0.0~1.0，0=极度消极 → 0.5=中性 → 1.0=极度积极
@@ -320,7 +325,7 @@ class Dehydrator:
 
     def _get_cached_summary(self, content: str) -> str | None:
         """Look up cached dehydration result by content hash."""
-        content_hash = hashlib.sha256(content.encode()).hexdigest()
+        content_hash = hashlib.sha256(("preserve-narrator-v2\n" + content).encode()).hexdigest()
         conn = sqlite3.connect(self.cache_db_path)
         row = conn.execute(
             "SELECT summary FROM dehydration_cache WHERE content_hash = ?",
@@ -331,7 +336,7 @@ class Dehydrator:
 
     def _set_cached_summary(self, content: str, summary: str):
         """Store dehydration result in cache."""
-        content_hash = hashlib.sha256(content.encode()).hexdigest()
+        content_hash = hashlib.sha256(("preserve-narrator-v2\n" + content).encode()).hexdigest()
         conn = sqlite3.connect(self.cache_db_path)
         conn.execute(
             "INSERT OR REPLACE INTO dehydration_cache (content_hash, summary, model) VALUES (?, ?, ?)",
@@ -342,7 +347,7 @@ class Dehydrator:
 
     def invalidate_cache(self, content: str):
         """Remove cached summary for specific content (call when bucket content changes)."""
-        content_hash = hashlib.sha256(content.encode()).hexdigest()
+        content_hash = hashlib.sha256(("preserve-narrator-v2\n" + content).encode()).hexdigest()
         conn = sqlite3.connect(self.cache_db_path)
         conn.execute("DELETE FROM dehydration_cache WHERE content_hash = ?", (content_hash,))
         conn.commit()

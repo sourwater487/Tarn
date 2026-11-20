@@ -2559,10 +2559,7 @@ def _bucket_read_payload(bucket: dict, *, include_history=False) -> dict:
         "metadata_view": metadata_view,
         **metadata_view,
         "content": strip_wikilinks(bucket.get("content", "")),
-        "current_view": {} if meta.get("merge_content_version") and not include_history else current_view(bucket),
         "related_memories": [item for item in [meta.get("tarn_related"), *(meta.get("tarn_conflicts") or [])] if item],
-        "view_revisions": [{"id": item.get("id"), "created": item.get("created")} for item in meta.get("tarn_view_history", [])],
-        "current_text": "" if meta.get("merge_content_version") and not include_history else current_view_text(bucket),
         "lifecycle": memory_lifecycle(bucket),
         "lifecycle_label": lifecycle_label(bucket),
         "score": decay_engine.calculate_score(meta),
@@ -8168,8 +8165,8 @@ async def resurface(max_results: int = 1, include_archive: bool = True, max_toke
 # 工具 1.5：read_bucket — 按 ID 精确读桶
 # =============================================================
 @mcp.tool()
-async def read_bucket(bucket_id: str, include_history: bool = False) -> dict:
-    """按 bucket_id 精确读取完整记忆桶；trace/comment 前先读。只读，不刷新活跃度。"""
+async def read_bucket(bucket_id: str, include_history: bool = False, verbose: bool = False) -> dict:
+    """按 ID 读取完整正文、年轮及状态；verbose=true 返回诊断元数据，include_history=true 包含合并前原文。只读，不刷新活跃度。"""
     bucket_id = _coerce_memory_id(bucket_id)
     if not bucket_id or not MEMORY_ID_RE.fullmatch(bucket_id):
         return {"error": "invalid bucket_id"}
@@ -8187,6 +8184,29 @@ async def read_bucket(bucket_id: str, include_history: bool = False) -> dict:
             return {"error": "merged target not found", "id": requested_id}
         bucket = target
     payload = _bucket_read_payload(bucket, include_history=include_history)
+    if not verbose:
+        meta = payload["metadata"]
+        payload = {
+            "id": bucket["id"],
+            "name": meta.get("name") or bucket["id"],
+            "date": meta.get("date") or meta.get("event_date") or "",
+            "content": payload["content"],
+            "comments": [
+                {"comment_id": ring.get("id") or ring.get("comment_id") or "",
+                 "kind": ring.get("kind") or "comment",
+                 "date": ring.get("date") or ring.get("created") or "",
+                 "content": ring.get("content") or ""}
+                for ring in meta.get("comments", [])
+            ],
+            "lifecycle": {key: payload["lifecycle"][key] for key in ("validity", "progress", "retention")},
+        }
+        if include_history:
+            payload["history"] = [
+                {"bucket_id": item.get("source_bucket_id") or "",
+                 "date": item.get("date") or item.get("created") or "",
+                 "content": item.get("content") or ""}
+                for item in meta.get("merge_originals", []) if isinstance(item, dict)
+            ]
     if bucket['id'] != requested_id:
         payload['requested_bucket_id'] = requested_id
     return payload
