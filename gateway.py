@@ -1,3 +1,4 @@
+from recall_text import clip_recall_text, unique_matched_moment, trim_recall_text
 import logging
 import hashlib
 import os
@@ -8631,7 +8632,11 @@ class GatewayService:
         if turns:
             lines.append("chat_transcript:")
             for turn in reversed(turns):
-                lines.extend(self._format_date_recall_turn_lines(turn))
+                for max_chars in (180, 140, 100, 60):
+                    turn_lines = self._format_date_recall_turn_lines(turn, max_chars=max_chars)
+                    if turn_lines and count_tokens_approx("\n".join([*lines, *turn_lines])) <= self.date_recall_budget:
+                        lines.extend(turn_lines)
+                        break
         if buckets:
             lines.append("memory_buckets:")
             for bucket in buckets:
@@ -8644,7 +8649,7 @@ class GatewayService:
             for item in reversed(client_contexts):
                 lines.append(self._format_date_recall_client_context_line(item))
 
-        text = self._trim_text("\n".join(lines), self.date_recall_budget)
+        text = self._trim_recall_text("\n".join(lines), self.date_recall_budget)
         if not text.strip():
             debug["skip_reason"] = "empty_context"
             return "", debug, []
@@ -8909,7 +8914,7 @@ class GatewayService:
         return selected
 
     # LOCAL-ADAPTATION: [改动] 相对 upstream/main@1dac438，采用本地适配版本。
-    def _format_date_recall_turn_lines(self, turn: dict[str, Any]) -> list[str]:
+    def _format_date_recall_turn_lines(self, turn: dict[str, Any], max_chars: int = 180) -> list[str]:
         created = self._format_conversation_turn_time(turn.get("created_at"))
         session_label = self._clip_text(str(turn.get("session_id") or ""), 18)
         header_bits = [created] if created else []
@@ -8922,10 +8927,12 @@ class GatewayService:
             turn.get("assistant_text", ""),
             role="assistant",
         )
-        if user_text:
-            lines.append(f"{header} {self.identity['user_display_name']}: {self._clip_text(user_text, 180)}")
-        if assistant_text:
-            lines.append(f"  {self.identity['ai_name']}: {self._clip_text(assistant_text, 180)}")
+        user_preview = self._clip_recall_text(user_text, max_chars)
+        assistant_preview = self._clip_recall_text(assistant_text, max_chars)
+        if user_preview:
+            lines.append(f"{header} {self.identity['user_display_name']}: {user_preview}")
+        if assistant_preview:
+            lines.append(f"  {self.identity['ai_name']}: {assistant_preview}")
         return lines
 
     def _format_date_recall_bucket_line(self, bucket: dict) -> str:
@@ -8935,9 +8942,9 @@ class GatewayService:
         date_part = " ".join(self._bucket_date_meta_parts(bucket))
         summary = (
             str(meta.get("annotation_summary") or meta.get("summary") or "").strip()
-            or self._clip_text(self._rendered_bucket_content(bucket), 220)
+            or self._clip_recall_text(self._rendered_bucket_content(bucket), 220)
         )
-        return f"- [bucket_id:{bucket_id}] {date_part} {title}: {self._clip_text(summary, 260)}".strip()
+        return f"- [bucket_id:{bucket_id}] {date_part} {title}: {self._clip_recall_text(summary, 260)}".strip()
 
     # LOCAL-ADAPTATION: [新增] 相对 upstream/main@1dac438，含本地新增。
     def _query_requests_date_recall(self, query: str) -> bool:
@@ -11440,7 +11447,7 @@ class GatewayService:
             if tokens <= 0:
                 continue
             if tokens > remaining:
-                block = self._trim_text(block, remaining)
+                block = self._trim_recall_text(block, remaining)
                 tokens = count_tokens_approx(block)
             if tokens <= 0:
                 continue
@@ -11511,7 +11518,7 @@ class GatewayService:
                     original,
                     self._bucket_metadata_for_dehydration(bucket),
                 )
-                block = f"{header} bucket_capsule\n{capsule}\nmatched_moment: {self._moment_text(moment, 220)}"
+                block = self._recall_body_with_match(f"{header} bucket_capsule", capsule, self._moment_text(moment, 220))
                 block = self._append_attached_year_rings(
                     block,
                     query_text,
@@ -11521,9 +11528,8 @@ class GatewayService:
                 )
                 if count_tokens_approx(block) <= budget:
                     return block
-                compact = (
-                    f"{header} bucket_capsule\n{self._clip_text(capsule, 220)}\n"
-                    f"matched_moment: {self._moment_text(moment, 140)}"
+                compact = self._recall_body_with_match(
+                    f"{header} bucket_capsule", self._clip_recall_text(capsule, 220), self._moment_text(moment, 140),
                 )
                 compact = self._append_attached_year_rings(
                     compact,
@@ -11535,13 +11541,12 @@ class GatewayService:
                 )
                 if count_tokens_approx(compact) <= budget:
                     return compact
-                compact_without_year_rings = (
-                    f"{header} bucket_capsule\n{self._clip_text(capsule, 220)}\n"
-                    f"matched_moment: {self._moment_text(moment, 140)}"
+                compact_without_year_rings = self._recall_body_with_match(
+                    f"{header} bucket_capsule", self._clip_recall_text(capsule, 220), self._moment_text(moment, 140),
                 )
                 if count_tokens_approx(compact_without_year_rings) <= budget:
                     return compact_without_year_rings
-                return self._trim_text(compact_without_year_rings, budget)
+                return self._trim_recall_text(compact_without_year_rings, budget)
             except Exception as exc:
                 logger.warning("Gateway direct bucket capsule failed for %s: %s", bucket.get("id"), exc)
 
@@ -11609,7 +11614,7 @@ class GatewayService:
         if count_tokens_approx(block) <= budget:
             return block
         compact_parts = [header]
-        compact_brief = self._clip_text(brief, 160) if brief else ""
+        compact_brief = self._clip_recall_text(brief, 160) if brief else ""
         compact_parts.append(f"brief: {compact_brief}" if compact_brief else "brief:")
         compact = "\n".join(compact_parts)
         compact = self._append_attached_year_rings(
@@ -11625,7 +11630,7 @@ class GatewayService:
         compact_without_year_rings = "\n".join(compact_parts)
         if count_tokens_approx(compact_without_year_rings) <= budget:
             return compact_without_year_rings
-        return self._trim_text(compact_without_year_rings, budget)
+        return self._trim_recall_text(compact_without_year_rings, budget)
 
     async def _format_source_record_direct_bucket(
         self,
@@ -11649,10 +11654,10 @@ class GatewayService:
         block = f"{header} bucket_capsule\n{capsule}\n{matched_label}: {matched}"
         if count_tokens_approx(block) <= budget:
             return block
-        compact = f"{header} bucket_capsule\n{self._clip_text(capsule, 260)}\n{matched_label}: {matched}"
+        compact = f"{header} bucket_capsule\n{self._clip_recall_text(capsule, 260)}\n{matched_label}: {matched}"
         if count_tokens_approx(compact) <= budget:
             return compact
-        return self._trim_text(compact, budget)
+        return self._trim_recall_text(compact, budget)
 
     def _direct_bucket_render_debug(
         self,
@@ -11745,12 +11750,7 @@ class GatewayService:
         original = self._rendered_bucket_content(bucket)
         matched = self._moment_text(moment, 320)
         window = self._original_window_around_moment(original, moment, max_chars=760)
-        parts = [
-            f"{header} bucket_window",
-            f"matched_moment: {matched}",
-        ]
-        if window:
-            parts.append("original_window:\n" + window)
+        parts = [self._recall_body_with_match(f"{header} bucket_window", window, matched, body_label="original_window")]
         contexts = [
             item for item in self._context_moments_for_seed(moment, grouped_moments)
             if item.get("section") in DIRECT_AUX_CONTEXT_SECTIONS
@@ -11771,12 +11771,10 @@ class GatewayService:
         )
         if count_tokens_approx(block) <= budget:
             return block
-        compact_parts = [
-            f"{header} bucket_window",
-            f"matched_moment: {self._moment_text(moment, 220)}",
-        ]
-        if window:
-            compact_parts.append("original_window:\n" + self._clip_text(window, 360))
+        compact_parts = [self._recall_body_with_match(
+            f"{header} bucket_window", self._clip_recall_text(window, 360), self._moment_text(moment, 220),
+            body_label="original_window",
+        )]
         compact = "\n".join(compact_parts)
         compact = self._append_attached_year_rings(
             compact,
@@ -11791,7 +11789,7 @@ class GatewayService:
         compact_without_year_rings = "\n".join(compact_parts)
         if count_tokens_approx(compact_without_year_rings) <= budget:
             return compact_without_year_rings
-        return self._trim_text(compact_without_year_rings, budget)
+        return self._trim_recall_text(compact_without_year_rings, budget)
 
     def _format_direct_moment(
         self,
@@ -12167,7 +12165,7 @@ class GatewayService:
         text = re.sub(r"(?m)^\s*#{1,6}\s+[^\n]*$", " ", text)
         text = re.sub(r"(?m)^\s*>\s?", "", text)
         text = re.sub(r"(?m)^\s*[-*]\s+", "", text)
-        return self._clip_text(text, max_chars)
+        return self._clip_recall_text(text, max_chars)
 
     def _original_window_around_moment(
         self,
@@ -12188,21 +12186,22 @@ class GatewayService:
         compact_needle = " ".join(needle.split())
         compact_text = " ".join(text.split())
         if not compact_needle:
-            return source_window or self._clip_text(text, max_chars)
+            return source_window or self._clip_recall_text(text, max_chars)
         index = compact_text.find(compact_needle)
         source = compact_text
         if index < 0:
             index = source.find(compact_needle[:80])
         if index < 0:
-            return source_window or self._clip_text(source, max_chars)
+            return source_window or self._clip_recall_text(source, max_chars)
         half = max_chars // 2
         start = max(0, index - half)
         end = min(len(source), index + len(compact_needle) + half)
-        window = source[start:end].strip()
+        if start > 0:
+            boundary = re.search(r"[。！？!?；;，,]", source[start:index])
+            start = start + boundary.end() if boundary else index
+        window = self._clip_recall_text(source[start:], min(max_chars, end - start))
         if start > 0:
             window = "..." + window
-        if end < len(source):
-            window += "..."
         return window
 
     def _context_moments_for_seed(self, seed: dict, grouped: dict[str, list[dict]]) -> list[dict]:
@@ -12512,7 +12511,7 @@ class GatewayService:
                 row["suppression_reason"] = "budget_exhausted"
                 break
             if tokens > remaining:
-                block = self._trim_text(block, remaining)
+                block = self._trim_recall_text(block, remaining)
                 tokens = count_tokens_approx(block)
             if tokens <= 0:
                 row["suppression_reason"] = "budget_exhausted"
@@ -13606,7 +13605,7 @@ class GatewayService:
 
     def _moment_text(self, moment: dict, max_chars: int = 220) -> str:
         text = strip_temperature_meaning_lines(str(moment.get("text") or ""))
-        return self._clip_text(" ".join(text.split()), max_chars)
+        return self._clip_recall_text(" ".join(text.split()), max_chars)
 
     def _moment_bucket_title(self, moment: dict) -> str:
         meta = moment.get("metadata", {}) if isinstance(moment.get("metadata"), dict) else {}
@@ -13735,7 +13734,7 @@ class GatewayService:
             if tokens > remaining and parts:
                 break
             if tokens > remaining:
-                line = self._trim_text(line, remaining)
+                line = self._trim_recall_text(line, remaining)
                 tokens = count_tokens_approx(line)
             parts.append(line)
             remaining -= tokens
@@ -18661,6 +18660,23 @@ class GatewayService:
         return ""
 
     @staticmethod
+    def _clip_recall_text(text: str, max_chars: int) -> str:
+        return clip_recall_text(" ".join(strip_wikilinks(str(text or "")).split()), max_chars)
+
+    def _trim_recall_text(self, text: str, budget: int) -> str:
+        return trim_recall_text(text, budget, count_tokens_approx)
+
+    @staticmethod
+    def _recall_body_with_match(header: str, body: str, matched: str, *, body_label: str = "") -> str:
+        parts = [header]
+        if body:
+            parts.append(f"{body_label}:\n{body}" if body_label else body)
+        unique = unique_matched_moment(body, matched)
+        if unique:
+            parts.append(f"matched_moment: {unique}")
+        return "\n".join(parts)
+
+    @staticmethod
     def _clip_text(text: str, max_chars: int) -> str:
         compact = " ".join(strip_wikilinks(str(text or "")).split())
         if len(compact) <= max_chars:
@@ -18847,7 +18863,7 @@ class GatewayService:
         if stable_tokens >= self.inject_total_budget:
             return self._trim_text(stable_context, self.inject_total_budget), ""
         remaining = max(0, self.inject_total_budget - stable_tokens)
-        return stable_context, self._trim_text(dynamic_context, remaining)
+        return stable_context, self._trim_recall_text(dynamic_context, remaining)
 
     # LOCAL-ADAPTATION: [改动] 相对 upstream/main@1dac438，采用本地适配版本。
     def _memory_reading_policy_context(self) -> str:
