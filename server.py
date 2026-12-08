@@ -8279,16 +8279,12 @@ async def comment_bucket(
     )
     if not entry:
         return {"error": "write failed", "id": bucket_id}
-    bucket = await bucket_mgr.get(bucket_id)
     _queue_memory_reconciliation(bucket_id)
-    embedding_queued = _queue_embedding_refresh(bucket_id)
+    _queue_embedding_refresh(bucket_id)
     return {
         "status": "commented",
         "id": bucket_id,
-        "comment": entry,
-        "embedding_refreshed": False,
-        "embedding_queued": embedding_queued,
-        "metadata": _bucket_read_payload(bucket)["metadata"] if bucket else {},
+        "comment_id": entry["id"],
     }
 
 

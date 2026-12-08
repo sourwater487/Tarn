@@ -53,12 +53,12 @@ CLIENT_METADATA_XML_SELF_CLOSING_RE = re.compile(
     re.IGNORECASE,
 )
 CLIENT_STATUS_PREFIX_RE = re.compile(
-    r"^\s*\[\s*20\d{2}[-/]\d{1,2}[-/]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?"
+    r"^\s*\[\s*20\d{2}[-/]\d{1,2}[-/]\d{1,2}(?:\s+(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun))?[ T]\d{1,2}:\d{2}(?::\d{2})?"
     r"(?:\s*\|\s*[^\]\r\n]*)*\s*\]\s*(?:\r?\n)?",
     re.IGNORECASE,
 )
 CLIENT_STATUS_CONTEXT_RE = re.compile(
-    r"\[\s*(?P<observed_at>20\d{2}[-/]\d{1,2}[-/]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?)"
+    r"\[\s*(?P<observed_at>20\d{2}[-/]\d{1,2}[-/]\d{1,2}(?:\s+(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun))?[ T]\d{1,2}:\d{2}(?::\d{2})?)"
     r"(?P<details>(?:\s*\|\s*[^\]\r\n]*)+)\s*\]",
     re.IGNORECASE,
 )
@@ -165,7 +165,7 @@ def extract_raw_client_context(text: str, *, max_value_chars: int = 240) -> dict
     status_matches = list(CLIENT_STATUS_CONTEXT_RE.finditer(raw))
     if status_matches:
         match = status_matches[-1]
-        observed_at = observed_at or clean_value(match.group("observed_at"))
+        observed_at = observed_at or re.sub(r"\s+(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b", "", clean_value(match.group("observed_at")), flags=re.IGNORECASE)
         details = [clean_value(value) for value in match.group("details").split("|")]
         details = [value for value in details if value]
         if details:

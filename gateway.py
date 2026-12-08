@@ -8039,7 +8039,11 @@ class GatewayService:
             ids.append(reminder_id)
             due_hint = str(item.get("next_due_at") or item.get("start_at") or "").strip()
             date_text = due_hint[:10] if due_hint else "未定日期"
-            lines.append(f"- [reminder_id:{reminder_id}] {date_text} {title}: {content}")
+            # A generated note title is often just the beginning of its body.
+            original_title = str(item.get("title") or "").strip()
+            original_content = str(item.get("content") or "").strip()
+            body = content if not original_title or original_content.startswith(original_title) else f"{title}: {content}"
+            lines.append(f"- [reminder_id:{reminder_id}] {date_text} {body}")
         if len(lines) <= 1:
             return "", []
         return "\n".join(lines), ids
