@@ -7220,7 +7220,15 @@ async def reminder_update(
         return {"error": str(exc)}
     if not item:
         return {"error": "not found", "id": reminder_id}
-    return {"status": "updated", "reminder": _reminder_public_payload(item)}
+    result = {"status": "updated", "id": item["id"], "reminder_status": item["status"]}
+    if snooze_minutes or next_due_at != "":
+        result["next_due_at"] = item.get("next_due_at")
+    # Snooze is an exclusive operation; report only fields actually applied.
+    if not snooze_minutes:
+        for field, requested in (("daily_limit", daily_limit), ("max_injections", max_injections)):
+            if requested >= 0:
+                result[field] = item[field]
+    return result
 
 
 # =============================================================
