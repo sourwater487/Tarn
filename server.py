@@ -7182,7 +7182,18 @@ async def reminder_list(status: str = "active", limit: int = 20) -> dict:
         items = reminder_store.list(status=status, limit=_int_between(limit, 20, 1, 100))
     except ValueError as exc:
         return {"error": str(exc), "reminders": []}
-    return {"count": len(items), "reminders": [_reminder_public_payload(item) for item in items]}
+    fields = (
+        "id", "title", "content", "status",
+        "start_at", "end_at", "next_due_at", "repeat_rule",
+        "interval_rounds", "cooldown_minutes", "daily_limit", "max_injections",
+    )
+    return {
+        "count": len(items),
+        "reminders": [
+            {key: item[key] for key in fields if item.get(key) is not None and item[key] != ""}
+            for item in items
+        ],
+    }
 
 
 # LOCAL-ADAPTATION: [新增] 相对 upstream/main@1dac438，含本地新增。
@@ -8332,15 +8343,11 @@ async def delete_bucket_comment(bucket_id: str, comment_id: str) -> dict:
         return {"error": "delete failed", "id": bucket_id, "comment_id": comment_id}
 
     _queue_memory_reconciliation(bucket_id)
-    embedding_queued = _queue_embedding_refresh(bucket_id)
-    bucket = await bucket_mgr.get(bucket_id)
+    _queue_embedding_refresh(bucket_id)
     return {
         "status": "deleted",
         "id": bucket_id,
         "comment_id": comment_id,
-        "embedding_refreshed": False,
-        "embedding_queued": embedding_queued,
-        "metadata": _bucket_read_payload(bucket)["metadata"] if bucket else {},
     }
 
 
