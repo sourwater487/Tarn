@@ -119,7 +119,7 @@ def verify_authenticated_profile_key_override_is_request_scoped() -> None:
                 "api_key": "configured-linkapi-key",
                 "models": ["claude-sonnet-5"],
                 # Simulate a stale dashboard/runtime entry saved with Link 1h.
-                # Effective routing must normalize it to the current 5m policy
+                # LinkAPI manages caching; routing ignores legacy local hints
                 # without mutating the persisted config object.
                 "prompt_cache_retention": "1h",
             },
@@ -128,8 +128,8 @@ def verify_authenticated_profile_key_override_is_request_scoped() -> None:
     service.upstreams = service._load_upstreams()
     service.upstream_default_model = "anthropic/claude-opus-4.6"
     assert service.upstreams[0]["prompt_cache"] == ""
-    assert service.upstreams[1]["prompt_cache"] == "anthropic_explicit"
-    assert service.upstreams[1]["prompt_cache_retention"] == "5m"
+    assert service.upstreams[1]["prompt_cache"] == ""
+    assert service.upstreams[1]["prompt_cache_retention"] == ""
     assert "prompt_cache" not in service.gateway_cfg["upstreams"][1]
     assert service.gateway_cfg["upstreams"][1]["prompt_cache_retention"] == "1h"
 
@@ -184,9 +184,9 @@ def verify_native_anthropic_thinking_and_cache_contracts() -> None:
     service = make_service()
     service.gateway_cfg = {"anthropic_max_tokens": 8192}
     upstream = {
-        "name": "linkapi-claude",
+        "name": "explicit-cache-test",
         "protocol": "anthropic",
-        "base_url": "https://linkapi.ai/v1",
+        "base_url": "https://example.invalid/v1",
         "prompt_cache": "anthropic_explicit",
         "prompt_cache_retention": "5m",
     }
@@ -516,8 +516,12 @@ def verify_native_anthropic_thinking_and_cache_contracts() -> None:
     assert signature_delta["reasoning_details"][0]["signature"] == "stream-signature"
 
     trusted = service._trusted_request_upstream("linkapi-claude", "claude-opus-4-6")
-    assert trusted["prompt_cache"] == "anthropic_explicit"
-    assert trusted["prompt_cache_retention"] == "5m"
+    assert trusted["prompt_cache"] == ""
+    assert trusted["prompt_cache_retention"] == ""
+    link_payload = service._anthropic_payload_for_upstream(
+        payload, {"upstream": trusted, "upstream_model": "claude-opus-4-6"}
+    )
+    assert service._anthropic_cache_control_plan(link_payload) == []
 
 
 def verify_embedding_hot_update_rebuilds_gateway_engine() -> None:

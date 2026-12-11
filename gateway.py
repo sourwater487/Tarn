@@ -1,4 +1,4 @@
-from recall_text import clip_recall_text, unique_matched_moment, trim_recall_text
+from recall_text import clip_recall_text, clip_transcript_text, fence_recall_text, unique_matched_moment, trim_recall_text
 import logging
 import hashlib
 import os
@@ -8622,6 +8622,7 @@ class GatewayService:
             return "", debug, []
 
         lines = [
+            f"这是我({self.identity['ai_name']})的历史对话记录。",
             f"Date-bounded recall for {date_key} ({hint['label']}).",
             "Use this as primary evidence for questions about what was discussed or happened on that date.",
         ]
@@ -8629,32 +8630,44 @@ class GatewayService:
             lines.append("speaker_policy: use transcript speaker labels only; do not infer speakers from summaries.")
         if buckets and not turns:
             lines.append("evidence_policy: memory_buckets are same-day summaries, not transcript; do not quote or infer speakers from them.")
+        evidence_count = 0
+        shown_bucket_ids = []
+
+        def append_evidence(section: str, evidence: list[str]) -> bool:
+            candidate = [*lines, *([] if section in lines else [section]), *evidence]
+            if not evidence or count_tokens_approx(fence_recall_text("\n".join(candidate))) > self.date_recall_budget:
+                return False
+            lines[:] = candidate
+            return True
+
         if turns:
-            lines.append("chat_transcript:")
             for turn in reversed(turns):
                 for max_chars in (180, 140, 100, 60):
                     turn_lines = self._format_date_recall_turn_lines(turn, max_chars=max_chars)
-                    if turn_lines and count_tokens_approx("\n".join([*lines, *turn_lines])) <= self.date_recall_budget:
-                        lines.extend(turn_lines)
+                    if append_evidence("chat_transcript:", turn_lines):
+                        evidence_count += 1
                         break
         if buckets:
-            lines.append("memory_buckets:")
             for bucket in buckets:
-                lines.append(self._format_date_recall_bucket_line(bucket))
+                if append_evidence("memory_buckets:", [self._format_date_recall_bucket_line(bucket)]):
+                    evidence_count += 1
+                    if bucket.get("id"):
+                        shown_bucket_ids.append(str(bucket["id"]))
         if client_contexts:
-            lines.append(
+            section = (
                 f"client_context_evidence: bounded app observations, not {self.identity['user_display_name']} speech; "
                 "use only for the directly relevant weather/location question."
             )
             for item in reversed(client_contexts):
-                lines.append(self._format_date_recall_client_context_line(item))
+                if append_evidence(section, [self._format_date_recall_client_context_line(item)]):
+                    evidence_count += 1
 
-        text = self._trim_recall_text("\n".join(lines), self.date_recall_budget)
+        text = fence_recall_text("\n".join(lines)) if evidence_count else ""
         if not text.strip():
             debug["skip_reason"] = "empty_context"
             return "", debug, []
         debug["status"] = "injected"
-        return text, debug, bucket_ids
+        return text, debug, shown_bucket_ids
 
     def _dedupe_date_recall_turns(
         self,
@@ -8927,12 +8940,12 @@ class GatewayService:
             turn.get("assistant_text", ""),
             role="assistant",
         )
-        user_preview = self._clip_recall_text(user_text, max_chars)
-        assistant_preview = self._clip_recall_text(assistant_text, max_chars)
+        user_preview = clip_transcript_text(user_text, max_chars)
+        assistant_preview = clip_transcript_text(assistant_text, max_chars)
         if user_preview:
-            lines.append(f"{header} {self.identity['user_display_name']}: {user_preview}")
+            lines.append(f"{header} {self.identity['user_display_name']}：{user_preview}")
         if assistant_preview:
-            lines.append(f"  {self.identity['ai_name']}: {assistant_preview}")
+            lines.append(f"{'  ' if user_preview else header + ' '}我：{assistant_preview}")
         return lines
 
     def _format_date_recall_bucket_line(self, bucket: dict) -> str:
